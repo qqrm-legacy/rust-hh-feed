@@ -15,6 +15,16 @@ fn commit(sha: &str, author: &str, verified: bool) -> Value {
     })
 }
 
+fn base_merge(sha: &str, author: &str, verified: bool) -> Value {
+    json!({
+        "sha": sha,
+        "author": {"login": author},
+        "committer": {"login": "web-flow"},
+        "parents": [{"sha": "a"}, {"sha": "b"}],
+        "commit": {"verification": {"verified": verified}},
+    })
+}
+
 #[test]
 fn signed_bot_batch_needs_no_version_metadata_or_review() {
     let commits = vec![
@@ -46,6 +56,36 @@ fn every_commit_must_be_from_dependabot() {
         ];
         assert!(!verified_bot_commits(&commits, "head"));
     }
+}
+
+#[test]
+fn github_signed_base_merge_keeps_batch_eligible() {
+    let commits = vec![
+        commit("first", "dependabot[bot]", true),
+        base_merge("merge", "qqrm", true),
+        commit("head", "dependabot[bot]", true),
+    ];
+    assert!(verified_bot_commits(&commits, "head"));
+}
+
+#[test]
+fn unsigned_or_nonmerge_human_commit_fails_closed() {
+    let unsigned_merge = vec![
+        base_merge("merge", "qqrm", false),
+        commit("head", "dependabot[bot]", true),
+    ];
+    assert!(!verified_bot_commits(&unsigned_merge, "head"));
+    let single_parent = vec![
+        json!({
+            "sha": "c",
+            "author": {"login": "qqrm"},
+            "committer": {"login": "web-flow"},
+            "parents": [{"sha": "a"}],
+            "commit": {"verification": {"verified": true}},
+        }),
+        commit("head", "dependabot[bot]", true),
+    ];
+    assert!(!verified_bot_commits(&single_parent, "head"));
 }
 
 #[test]

@@ -183,6 +183,25 @@ fn paginated_signed_provenance() {
         &[("sha", "checked")]
     ));
 
+    // A GitHub-signed base merge ("Update branch") keeps the batch eligible.
+    let mut merge = first.clone();
+    merge["author"] = json!({"login": "qqrm"});
+    merge["parents"] = json!([{"sha": "a"}, {"sha": "b"}]);
+    assert!(evaluate(
+        "provenance",
+        &json!([vec![first.clone(), merge], vec![last.clone()]]),
+        &[("sha", "checked")]
+    ));
+    // A human single-parent commit does not, even when signed by GitHub.
+    let mut human_commit = first.clone();
+    human_commit["author"] = json!({"login": "qqrm"});
+    human_commit["parents"] = json!([{"sha": "a"}]);
+    assert!(!evaluate(
+        "provenance",
+        &json!([vec![human_commit], vec![last.clone()]]),
+        &[("sha", "checked")]
+    ));
+
     for (key, value) in [
         ("author", json!({"login": "qqrm"})),
         ("committer", json!({"login": "qqrm"})),
