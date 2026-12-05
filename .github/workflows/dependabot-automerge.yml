@@ -67,8 +67,9 @@ jobs:
           jq -e --arg sha "$CHECKED_SHA" '
             # provenance-policy-begin
             add | length > 0 and .[-1].sha == $sha and
-            all(.[]; .author.login == "dependabot[bot]" and
-              .committer.login == "web-flow" and .commit.verification.verified == true)
+            all(.[]; .commit.verification.verified == true and
+              .committer.login == "web-flow" and
+              (.author.login == "dependabot[bot]" or (.parents | length) == 2))
             # provenance-policy-end
           ' <<< "$commits" >/dev/null
 

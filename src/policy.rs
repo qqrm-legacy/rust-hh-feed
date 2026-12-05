@@ -8,15 +8,25 @@ use std::env;
 use std::fs;
 use std::time::Duration;
 
-/// A batch qualifies only when every commit is a verified Dependabot commit and
-/// the final commit still matches the checked event head.
+/// A batch qualifies when every commit is either a verified Dependabot commit
+/// or a GitHub-signed merge commit (for example an "Update branch" merge of the
+/// base branch), and the final commit still matches the checked event head.
+/// Human commits pulled in by such a merge fail the same per-commit check.
 pub fn verified_bot_commits(commits: &[Value], head: &str) -> bool {
     if commits.is_empty() || commits.last().and_then(|c| c["sha"].as_str()) != Some(head) {
         return false;
     }
     commits.iter().all(|commit| {
-        commit["author"]["login"].as_str() == Some("dependabot[bot]")
-            && commit["commit"]["verification"]["verified"].as_bool() == Some(true)
+        if commit["commit"]["verification"]["verified"].as_bool() != Some(true) {
+            return false;
+        }
+        if commit["author"]["login"].as_str() == Some("dependabot[bot]") {
+            return true;
+        }
+        commit["parents"]
+            .as_array()
+            .is_some_and(|parents| parents.len() == 2)
+            && commit["committer"]["login"].as_str() == Some("web-flow")
     })
 }
 
@@ -71,7 +81,7 @@ pub async fn verify_dependabot_provenance() -> Result<()> {
 
     if !verified_bot_commits(&commits, head) {
         bail!(
-            "The checked batch must contain only verified Dependabot commits and still match the event's head commit."
+            "The checked batch must contain only verified Dependabot commits or GitHub-signed base merges and still match the event's head commit."
         );
     }
     println!("Dependabot provenance verified. All update types use the required CI gates.");
@@ -87,6 +97,16 @@ mod tests {
         json!({
             "sha": sha,
             "author": {"login": author},
+            "commit": {"verification": {"verified": verified}},
+        })
+    }
+
+    fn base_merge(sha: &str, author: &str, verified: bool) -> Value {
+        json!({
+            "sha": sha,
+            "author": {"login": author},
+            "committer": {"login": "web-flow"},
+            "parents": [{"sha": "a"}, {"sha": "b"}],
             "commit": {"verification": {"verified": verified}},
         })
     }
@@ -116,5 +136,37 @@ mod tests {
             "head"
         ));
         assert!(!verified_bot_commits(&[json!({"sha": "head"})], "head"));
+    }
+
+    #[test]
+    fn github_signed_base_merge_keeps_batch_eligible() {
+        let commits = vec![
+            commit("first", "dependabot[bot]", true),
+            base_merge("merge", "qqrm", true),
+            commit("head", "dependabot[bot]", true),
+        ];
+        assert!(verified_bot_commits(&commits, "head"));
+    }
+
+    #[test]
+    fn unsigned_or_nonmerge_human_commit_fails_closed() {
+        assert!(!verified_bot_commits(
+            &[
+                base_merge("merge", "qqrm", false),
+                commit("head", "dependabot[bot]", true),
+            ],
+            "head"
+        ));
+        let single_parent = json!({
+            "sha": "c",
+            "author": {"login": "qqrm"},
+            "committer": {"login": "web-flow"},
+            "parents": [{"sha": "a"}],
+            "commit": {"verification": {"verified": true}},
+        });
+        assert!(!verified_bot_commits(
+            &[single_parent, commit("head", "dependabot[bot]", true)],
+            "head"
+        ));
     }
 }
