@@ -44,7 +44,10 @@ fn remote(envelope: &Value, sha: &str) -> Value {
 }
 
 fn hex_digest(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value.as_bytes()))
+    Sha256::digest(value.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn contents_get(server: &mut Server, body: Value, status: usize, expect: usize) -> Mock {

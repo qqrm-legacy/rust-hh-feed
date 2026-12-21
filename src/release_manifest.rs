@@ -31,7 +31,11 @@ fn digest(binary: &Path) -> Result<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 pub fn create(binary: &Path, manifest: &Path, source_sha: &str) -> Result<()> {
